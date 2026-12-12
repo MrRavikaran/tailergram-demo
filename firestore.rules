@@ -1,0 +1,597 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDocCode(id) {
+      return id is string && id.size() >= 2 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalCode(code, maxLen) {
+      return code is string && code.size() <= maxLen && code.matches('^[a-zA-Z0-9_\\-]*$');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 3 && email.size() <= 160 && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidOptionalEmail(email) {
+      return email is string && (email == '' || isValidEmail(email));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isRecordOwner(data) {
+      return isVerifiedUser() && data.ownerId == request.auth.uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'ravibsr2016@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidRoleName(role) {
+      return role in ['customer', 'delivery', 'tailor'];
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'activeRole', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'activeRole', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidEmail(data.email) &&
+        data.activeRole is string && isValidRoleName(data.activeRole) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerFields(data) {
+      return data.keys().hasAll(['uid', 'role', 'fullName', 'phone', 'email', 'city', 'address', 'pincode', 'fitPreference', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'fullName', 'phone', 'email', 'city', 'address', 'pincode', 'fitPreference', 'createdAt', 'updatedAt']) &&
+        data.address is string && data.address.size() >= 5 && data.address.size() <= 260 &&
+        data.pincode is string && data.pincode.size() == 6 && data.pincode.matches('^[0-9]{6}$') &&
+        data.fitPreference is string && data.fitPreference in ['Tailored', 'Regular', 'Relaxed'];
+    }
+
+    function isValidDeliveryFields(data) {
+      return data.keys().hasAll(['uid', 'role', 'fullName', 'phone', 'email', 'city', 'zone', 'roleType', 'vehicle', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'fullName', 'phone', 'email', 'city', 'zone', 'roleType', 'vehicle', 'createdAt', 'updatedAt']) &&
+        data.zone is string && data.zone.size() >= 2 && data.zone.size() <= 120 &&
+        data.roleType is string && data.roleType in ['Pickup Specialist', 'Delivery Specialist', 'Both Pickup & Delivery'] &&
+        data.vehicle is string && data.vehicle.size() >= 2 && data.vehicle.size() <= 120;
+    }
+
+    function isValidTailorFields(data) {
+      return data.keys().hasAll(['uid', 'role', 'fullName', 'phone', 'email', 'city', 'workMode', 'experienceYears', 'specialties', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'fullName', 'phone', 'email', 'city', 'workMode', 'experienceYears', 'specialties', 'createdAt', 'updatedAt']) &&
+        data.workMode is string && data.workMode in ['Home Studio', 'Workshop', 'Home & Workshop'] &&
+        data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 70 &&
+        data.specialties is list &&
+        data.specialties.size() >= 1 &&
+        data.specialties.size() <= 10 &&
+        data.specialties[0] is string &&
+        data.specialties[0].size() >= 1 &&
+        data.specialties[0].size() <= 60 &&
+        data.specialties[data.specialties.size() - 1] is string &&
+        data.specialties[data.specialties.size() - 1].size() >= 1 &&
+        data.specialties[data.specialties.size() - 1].size() <= 60;
+    }
+
+    function isValidRoleProfile(data, userId, profileRole) {
+      return data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.role is string && isValidRoleName(data.role) && data.role == profileRole &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20 && data.phone.matches('^[0-9+\\-\\s]{10,20}$') &&
+        isValidEmail(data.email) &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && (
+          (data.role == 'customer' && isValidCustomerFields(data)) ||
+          (data.role == 'delivery' && isValidDeliveryFields(data)) ||
+          (data.role == 'tailor' && isValidTailorFields(data))
+        );
+    }
+
+    function isValidOrderStage(stage) {
+      return stage in [
+        'order_placed',
+        'pickup_assigned',
+        'cloth_picked_up',
+        'tailor_assigned',
+        'stitching',
+        'quality_check',
+        'ready_for_delivery',
+        'out_for_delivery',
+        'delivered'
+      ];
+    }
+
+    function isValidStageLogEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['stage', 'timestamp', 'note']) &&
+        entry.keys().hasOnly(['stage', 'timestamp', 'note']) &&
+        entry.stage is string && isValidOrderStage(entry.stage) &&
+        entry.timestamp is string && entry.timestamp.size() >= 1 && entry.timestamp.size() <= 40 &&
+        entry.note is string && entry.note.size() <= 240;
+    }
+
+    function isValidPricingMap(pricing) {
+      return pricing is map &&
+        pricing.keys().hasAll([
+          'stitchingCharge',
+          'fabricCharge',
+          'pickupCharge',
+          'deliveryCharge',
+          'expressCharge',
+          'discountAmount',
+          'totalAmount',
+          'tailorPayout',
+          'platformCommission',
+          'deliveryPayout'
+        ]) &&
+        pricing.keys().hasOnly([
+          'stitchingCharge',
+          'fabricCharge',
+          'pickupCharge',
+          'deliveryCharge',
+          'expressCharge',
+          'discountAmount',
+          'totalAmount',
+          'tailorPayout',
+          'platformCommission',
+          'deliveryPayout'
+        ]) &&
+        pricing.stitchingCharge is number && pricing.stitchingCharge >= 0 && pricing.stitchingCharge <= 1000000 &&
+        pricing.fabricCharge is number && pricing.fabricCharge >= 0 && pricing.fabricCharge <= 1000000 &&
+        pricing.pickupCharge is number && pricing.pickupCharge >= 0 && pricing.pickupCharge <= 100000 &&
+        pricing.deliveryCharge is number && pricing.deliveryCharge >= 0 && pricing.deliveryCharge <= 100000 &&
+        pricing.expressCharge is number && pricing.expressCharge >= 0 && pricing.expressCharge <= 1000000 &&
+        pricing.discountAmount is number && pricing.discountAmount >= 0 && pricing.discountAmount <= 1000000 &&
+        pricing.totalAmount is number && pricing.totalAmount >= 0 && pricing.totalAmount <= 2000000 &&
+        pricing.tailorPayout is number && pricing.tailorPayout >= 0 && pricing.tailorPayout <= 1000000 &&
+        pricing.platformCommission is number && pricing.platformCommission >= 0 && pricing.platformCommission <= 1000000 &&
+        pricing.deliveryPayout is number && pricing.deliveryPayout >= 0 && pricing.deliveryPayout <= 200000 &&
+        pricing.discountAmount <= (pricing.stitchingCharge + pricing.fabricCharge + pricing.pickupCharge + pricing.deliveryCharge + pricing.expressCharge) &&
+        pricing.totalAmount <= (pricing.stitchingCharge + pricing.fabricCharge + pricing.pickupCharge + pricing.deliveryCharge + pricing.expressCharge);
+    }
+
+    function isValidMeasurementsMap(m) {
+      return m is map &&
+        m.keys().hasAll([
+          'height',
+          'shoulder',
+          'chest',
+          'waist',
+          'hip',
+          'sleeveLength',
+          'shirtLength',
+          'pantLength',
+          'fitPreference',
+          'additionalNotes'
+        ]) &&
+        m.keys().hasOnly([
+          'height',
+          'shoulder',
+          'chest',
+          'waist',
+          'hip',
+          'sleeveLength',
+          'shirtLength',
+          'pantLength',
+          'fitPreference',
+          'additionalNotes'
+        ]) &&
+        m.height is string && m.height.size() <= 32 &&
+        m.shoulder is string && m.shoulder.size() <= 32 &&
+        m.chest is string && m.chest.size() <= 32 &&
+        m.waist is string && m.waist.size() <= 32 &&
+        m.hip is string && m.hip.size() <= 32 &&
+        m.sleeveLength is string && m.sleeveLength.size() <= 32 &&
+        m.shirtLength is string && m.shirtLength.size() <= 32 &&
+        m.pantLength is string && m.pantLength.size() <= 32 &&
+        m.fitPreference is string && m.fitPreference in ['Tailored', 'Regular', 'Relaxed'] &&
+        m.additionalNotes is string && m.additionalNotes.size() <= 500;
+    }
+
+    function isValidSampleUploadsMap(s) {
+      return s is map &&
+        s.keys().hasAll(['specialInstructions']) &&
+        s.keys().hasOnly(['oldGarmentPhotoName', 'designPhotoName', 'measurementChartName', 'specialInstructions']) &&
+        s.specialInstructions is string && s.specialInstructions.size() <= 500 &&
+        (!('oldGarmentPhotoName' in s) || (s.oldGarmentPhotoName is string && s.oldGarmentPhotoName.size() <= 120)) &&
+        (!('designPhotoName' in s) || (s.designPhotoName is string && s.designPhotoName.size() <= 120)) &&
+        (!('measurementChartName' in s) || (s.measurementChartName is string && s.measurementChartName.size() <= 120));
+    }
+
+    function isValidReviewMap(r) {
+      return r is map &&
+        r.keys().hasAll(['tailorRating', 'deliveryRating', 'comment', 'submittedAt']) &&
+        r.keys().hasOnly(['tailorRating', 'deliveryRating', 'comment', 'submittedAt']) &&
+        r.tailorRating is int && r.tailorRating >= 1 && r.tailorRating <= 5 &&
+        r.deliveryRating is int && r.deliveryRating >= 1 && r.deliveryRating <= 5 &&
+        r.comment is string && r.comment.size() <= 500 &&
+        r.submittedAt is string && r.submittedAt.size() >= 1 && r.submittedAt.size() <= 40;
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'createdAtLabel',
+          'stitchMode',
+          'customerName',
+          'customerPhone',
+          'customerEmail',
+          'pickupAddress',
+          'city',
+          'pincode',
+          'pickupSlot',
+          'categoryId',
+          'garmentName',
+          'quantity',
+          'fabricSource',
+          'designStyle',
+          'expectedDeliveryDate',
+          'isExpress',
+          'measurements',
+          'sampleUploads',
+          'couponCode',
+          'paymentMethod',
+          'paymentStatus',
+          'pricing',
+          'currentStage',
+          'stageHistory',
+          'pickupPartnerId',
+          'tailorId',
+          'deliveryPartnerId',
+          'pickupOtp',
+          'deliveryOtp',
+          'whatsappUpdatesEnabled',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'createdAtLabel',
+          'stitchMode',
+          'customerName',
+          'customerPhone',
+          'customerEmail',
+          'pickupAddress',
+          'city',
+          'pincode',
+          'pickupSlot',
+          'categoryId',
+          'garmentName',
+          'quantity',
+          'fabricSource',
+          'designStyle',
+          'expectedDeliveryDate',
+          'isExpress',
+          'measurements',
+          'sampleUploads',
+          'couponCode',
+          'paymentMethod',
+          'paymentStatus',
+          'pricing',
+          'currentStage',
+          'stageHistory',
+          'pickupPartnerId',
+          'tailorId',
+          'deliveryPartnerId',
+          'pickupOtp',
+          'deliveryOtp',
+          'whatsappUpdatesEnabled',
+          'review',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == orderId && isValidDocCode(data.id) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 40 &&
+        data.stitchMode is string && data.stitchMode in ['new_clothes', 'like_old_clothes'] &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        data.customerPhone is string && data.customerPhone.size() >= 10 && data.customerPhone.size() <= 20 && data.customerPhone.matches('^[0-9+\\-\\s]{10,20}$') &&
+        isValidOptionalEmail(data.customerEmail) &&
+        data.pickupAddress is string && data.pickupAddress.size() >= 5 && data.pickupAddress.size() <= 260 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.pincode is string && data.pincode.size() == 6 && data.pincode.matches('^[0-9]{6}$') &&
+        data.pickupSlot is string && data.pickupSlot.size() >= 2 && data.pickupSlot.size() <= 80 &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 && data.categoryId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.garmentName is string && data.garmentName.size() >= 1 && data.garmentName.size() <= 160 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 50 &&
+        data.fabricSource is string && data.fabricSource in ['customer_fabric', 'tailergram_fabric'] &&
+        data.designStyle is string && data.designStyle.size() <= 200 &&
+        data.expectedDeliveryDate is string && data.expectedDeliveryDate.size() >= 1 && data.expectedDeliveryDate.size() <= 40 &&
+        data.isExpress is bool &&
+        isValidMeasurementsMap(data.measurements) &&
+        isValidSampleUploadsMap(data.sampleUploads) &&
+        isValidOptionalCode(data.couponCode, 40) &&
+        data.paymentMethod is string && data.paymentMethod in ['UPI', 'Cash on Delivery', 'Debit/Credit Card', 'Net Banking', 'Wallet'] &&
+        data.paymentStatus is string && data.paymentStatus in ['Paid', 'Pending COD', 'Refunded'] &&
+        isValidPricingMap(data.pricing) &&
+        data.currentStage is string && isValidOrderStage(data.currentStage) &&
+        data.stageHistory is list &&
+        data.stageHistory.size() >= 1 &&
+        data.stageHistory.size() <= 15 &&
+        isValidStageLogEntry(data.stageHistory[0]) &&
+        isValidStageLogEntry(data.stageHistory[data.stageHistory.size() - 1]) &&
+        isValidOptionalCode(data.pickupPartnerId, 64) &&
+        isValidOptionalCode(data.tailorId, 64) &&
+        isValidOptionalCode(data.deliveryPartnerId, 64) &&
+        data.pickupOtp is string && data.pickupOtp.matches('^[0-9]{4,8}$') &&
+        data.deliveryOtp is string && data.deliveryOtp.matches('^[0-9]{4,8}$') &&
+        data.whatsappUpdatesEnabled is bool &&
+        (!('review' in data) || isValidReviewMap(data.review)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'orderId',
+          'customerName',
+          'type',
+          'message',
+          'status',
+          'createdAtLabel',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'orderId',
+          'customerName',
+          'type',
+          'message',
+          'status',
+          'createdAtLabel',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == ticketId && isValidDocCode(data.id) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.orderId is string && isValidDocCode(data.orderId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        data.type is string && data.type in ['Alteration Request', 'Pickup Delay', 'Billing / Refund', 'General Help'] &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 1000 &&
+        data.status is string && data.status in ['Open', 'Resolved'] &&
+        data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Admins lookup collection (client writes strictly blocked)
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Owner-isolated user account records
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (request.auth.token.email is string && incoming().email.lower() == request.auth.token.email.lower())
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            request.auth.token.email is string &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeRole', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Owner-isolated role profiles ('customer', 'delivery', 'tailor')
+      match /profiles/{profileRole} {
+        allow get: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidRoleName(profileRole) &&
+          (isOwner(userId) || isAdmin());
+
+        allow list: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidRoleName(profileRole) &&
+          isOwner(userId) &&
+          isValidRoleProfile(incoming(), userId, profileRole) &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            exists(/databases/$(database)/documents/users/$(userId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId))
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidRoleName(profileRole) &&
+          isValidRoleProfile(incoming(), userId, profileRole) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'fullName',
+                'phone',
+                'email',
+                'city',
+                'address',
+                'pincode',
+                'fitPreference',
+                'zone',
+                'roleType',
+                'vehicle',
+                'workMode',
+                'experienceYears',
+                'specialties',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidRoleName(profileRole) &&
+          (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Owner-isolated & admin-managed Tailoring Orders
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidDocCode(orderId) && (isAdmin() || (resource != null && isRecordOwner(existing())));
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidDocCode(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().currentStage == 'order_placed' &&
+            incoming().stageHistory.size() == 1 &&
+            incoming().stageHistory[0].stage == 'order_placed' &&
+            incoming().pickupPartnerId == '' &&
+            incoming().tailorId == '' &&
+            incoming().deliveryPartnerId == '' &&
+            incoming().paymentStatus != 'Refunded' &&
+            (incoming().paymentMethod != 'Cash on Delivery' || incoming().paymentStatus == 'Pending COD') &&
+            !('review' in incoming())
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidDocCode(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdAtLabel == existing().createdAtLabel &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentStage',
+              'stageHistory',
+              'pickupPartnerId',
+              'tailorId',
+              'deliveryPartnerId',
+              'paymentStatus',
+              'expectedDeliveryDate',
+              'whatsappUpdatesEnabled',
+              'updatedAt'
+            ])
+          ) || (
+            isRecordOwner(existing()) &&
+            existing().paymentStatus != 'Refunded' && (
+              // Action 1: Toggle WhatsApp order alerts
+              incoming().diff(existing()).affectedKeys().hasOnly(['whatsappUpdatesEnabled', 'updatedAt']) ||
+              // Action 2: Submit single post-delivery review
+              (
+                existing().currentStage == 'delivered' &&
+                !('review' in existing()) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['review', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidDocCode(orderId) && isAdmin();
+    }
+
+    // Owner-isolated & admin-managed Support & Alteration Tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isVerifiedUser() && isValidDocCode(ticketId) && (isAdmin() || (resource != null && isRecordOwner(existing())));
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidDocCode(ticketId) &&
+        isValidSupportTicket(incoming(), ticketId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().status == 'Open' && (
+              !exists(/databases/$(database)/documents/orders/$(incoming().orderId)) ||
+              get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.ownerId == request.auth.uid
+            )
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidDocCode(ticketId) &&
+        isValidSupportTicket(incoming(), ticketId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().orderId == existing().orderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdAtLabel == existing().createdAtLabel &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'message', 'type', 'updatedAt'])
+          ) || (
+            isRecordOwner(existing()) &&
+            existing().status != 'Resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['message', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidDocCode(ticketId) && isAdmin();
+    }
+  }
+}

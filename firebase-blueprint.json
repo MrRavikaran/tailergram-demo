@@ -1,0 +1,498 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Authenticated Tailergram user account document storing active role preference and basic account identity.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name for the signed-in user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified email address of the signed-in user."
+        },
+        "activeRole": {
+          "type": "string",
+          "enum": ["customer", "delivery", "tailor"],
+          "description": "Currently selected role profile."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "activeRole", "createdAt", "updatedAt"]
+    },
+    "RoleProfile": {
+      "title": "Role Profile",
+      "description": "Registered Customer, Delivery Person, or Tailor profile containing role-specific onboarding details and PII isolated under the owner's user path.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer", "delivery", "tailor"],
+          "description": "Profile role matching the subcollection document ID."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name or tailoring studio name."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s]{10,20}$",
+          "description": "Contact mobile number."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Contact email address."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Operating or pickup city."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 260,
+          "description": "Customer doorstep pickup address."
+        },
+        "pincode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$",
+          "description": "6-digit postal pincode for customer pickups."
+        },
+        "fitPreference": {
+          "type": "string",
+          "enum": ["Tailored", "Regular", "Relaxed"],
+          "description": "Default garment fit preference for customer."
+        },
+        "zone": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Delivery person service zone or neighborhood."
+        },
+        "roleType": {
+          "type": "string",
+          "enum": ["Pickup Specialist", "Delivery Specialist", "Both Pickup & Delivery"],
+          "description": "Delivery partner specialization."
+        },
+        "vehicle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Delivery vehicle model and registration number."
+        },
+        "workMode": {
+          "type": "string",
+          "enum": ["Home Studio", "Workshop", "Home & Workshop"],
+          "description": "Tailor studio working setup."
+        },
+        "experienceYears": {
+          "type": "number",
+          "description": "Tailor years of professional experience (0 to 70)."
+        },
+        "specialties": {
+          "type": "array",
+          "description": "Bounded list (1 to 10 items) of tailoring specialties."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the role profile was registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the role profile was last updated."
+        }
+      },
+      "required": ["uid", "role", "fullName", "phone", "email", "city", "createdAt", "updatedAt"]
+    },
+    "TailoringOrderRecord": {
+      "title": "Tailoring Order Record",
+      "description": "Cloud-synced bespoke tailoring order containing customer pickup details, garment specs, pricing split, 9-stage fulfillment progress, and optional post-delivery review.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique order code matching document ID (e.g. TG1005)."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the customer who placed the order."
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Human-readable order date label (e.g. 11 Dec 2026)."
+        },
+        "stitchMode": {
+          "type": "string",
+          "enum": ["new_clothes", "like_old_clothes"],
+          "description": "Whether stitched from measurements or replicated from a sample garment."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Customer full name."
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s]{10,20}$",
+          "description": "Customer mobile number."
+        },
+        "customerEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Customer email address (optional)."
+        },
+        "pickupAddress": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 260,
+          "description": "Doorstep pickup and delivery street address."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Service city (e.g. Ghaziabad)."
+        },
+        "pincode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$",
+          "description": "6-digit postal pincode."
+        },
+        "pickupSlot": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Scheduled doorstep pickup time window."
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Garment category identifier."
+        },
+        "garmentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Primary garment or multi-costume bundle title."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Total number of garments in the order (1 to 50)."
+        },
+        "fabricSource": {
+          "type": "string",
+          "enum": ["customer_fabric", "tailergram_fabric"],
+          "description": "Fabric provider choice."
+        },
+        "designStyle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Design style, collar, neckline, or multi-costume notes."
+        },
+        "expectedDeliveryDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Estimated delivery date label."
+        },
+        "isExpress": {
+          "type": "boolean",
+          "description": "Whether 48-hour express tailoring was selected."
+        },
+        "measurements": {
+          "type": "object",
+          "description": "Compact map of body measurements and fit preference."
+        },
+        "sampleUploads": {
+          "type": "object",
+          "description": "Metadata-only map of reference filenames and special instructions (no base64 blobs)."
+        },
+        "couponCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Applied promotional coupon code, if any."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["UPI", "Cash on Delivery", "Debit/Credit Card", "Net Banking", "Wallet"],
+          "description": "Selected payment method."
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["Paid", "Pending COD", "Refunded"],
+          "description": "Current payment settlement status."
+        },
+        "pricing": {
+          "type": "object",
+          "description": "Itemized INR breakdown of charges, tailor payout, commission, and delivery payout."
+        },
+        "currentStage": {
+          "type": "string",
+          "enum": [
+            "order_placed",
+            "pickup_assigned",
+            "cloth_picked_up",
+            "tailor_assigned",
+            "stitching",
+            "quality_check",
+            "ready_for_delivery",
+            "out_for_delivery",
+            "delivered"
+          ],
+          "description": "Current step in the 9-stage fulfillment pipeline."
+        },
+        "stageHistory": {
+          "type": "array",
+          "description": "Bounded list (1 to 15 items) of timestamped stage history entries."
+        },
+        "pickupPartnerId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Assigned pickup partner ID (empty string if unassigned)."
+        },
+        "tailorId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Assigned master tailor ID (empty string if unassigned)."
+        },
+        "deliveryPartnerId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Assigned delivery partner ID (empty string if unassigned)."
+        },
+        "pickupOtp": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[0-9]{4,8}$",
+          "description": "OTP used to verify fabric pickup handover."
+        },
+        "deliveryOtp": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[0-9]{4,8}$",
+          "description": "OTP used to verify final garment delivery."
+        },
+        "whatsappUpdatesEnabled": {
+          "type": "boolean",
+          "description": "Whether customer opted into WhatsApp stage alerts."
+        },
+        "review": {
+          "type": "object",
+          "description": "Optional post-delivery customer review with tailor and delivery ratings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order document was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "createdAtLabel",
+        "stitchMode",
+        "customerName",
+        "customerPhone",
+        "customerEmail",
+        "pickupAddress",
+        "city",
+        "pincode",
+        "pickupSlot",
+        "categoryId",
+        "garmentName",
+        "quantity",
+        "fabricSource",
+        "designStyle",
+        "expectedDeliveryDate",
+        "isExpress",
+        "measurements",
+        "sampleUploads",
+        "couponCode",
+        "paymentMethod",
+        "paymentStatus",
+        "pricing",
+        "currentStage",
+        "stageHistory",
+        "pickupPartnerId",
+        "tailorId",
+        "deliveryPartnerId",
+        "pickupOtp",
+        "deliveryOtp",
+        "whatsappUpdatesEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicketRecord": {
+      "title": "Support Ticket Record",
+      "description": "Cloud-synced customer alteration, pickup delay, billing, or general help ticket linked to an order.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique ticket code matching document ID (e.g. SUP-202)."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the customer who submitted the ticket."
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced Tailergram order ID."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Customer name on the ticket."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Alteration Request", "Pickup Delay", "Billing / Refund", "General Help"],
+          "description": "Support request category."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1000,
+          "description": "Detailed alteration or support note."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Resolved"],
+          "description": "Current resolution status."
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Human-readable creation date label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ticket was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ticket was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "orderId",
+        "customerName",
+        "type",
+        "message",
+        "status",
+        "createdAtLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Owner-only user account metadata and active profile role selector."
+    },
+    "/users/{userId}/profiles/{profileRole}": {
+      "schema": { "$ref": "#/entities/RoleProfile" },
+      "description": "Owner-only role profiles keyed by role ('customer', 'delivery', 'tailor') storing role-specific registration data."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/TailoringOrderRecord" },
+      "description": "Owner-isolated and admin-managed tailoring orders synced in real time across devices."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicketRecord" },
+      "description": "Owner-isolated and admin-managed alteration and support tickets synced in real time across devices."
+    }
+  }
+}

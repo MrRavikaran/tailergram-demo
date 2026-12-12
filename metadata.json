@@ -1,0 +1,6 @@
+{
+  "name": "Tailergram",
+  "description": "Online bespoke tailoring and doorstep pickup & delivery marketplace with Customer, Tailor, Delivery Partner, and Admin dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
